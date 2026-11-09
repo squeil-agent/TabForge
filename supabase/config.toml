@@ -1,0 +1,21 @@
+# Supabase CLI config for TabForge. Every function requires a signed-in caller;
+# each one also re-checks the user and ownership itself.
+project_id = "tabforge"
+
+[functions.generate-song]
+verify_jwt = true
+
+[functions.transcribe-deepgram]
+verify_jwt = true
+
+[functions.isolate-vocals]
+verify_jwt = true
+
+[functions.check-vocal-isolation]
+verify_jwt = true
+
+[functions.separate-stems-api]
+verify_jwt = true
+
+[functions.check-stem-separation]
+verify_jwt = true
