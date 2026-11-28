@@ -24,6 +24,8 @@ function writeAuto(on: boolean) {
 
 /** Where the playing line sits on screen while auto-scrolling (fraction of the window height). */
 const ANCHOR = 0.5;
+/** Slowest pace the page uses to catch up, so it never stalls on a long held line (px per second). */
+const MIN_PACE = 15;
 
 const LENGTHS: { len: number; label: string }[] = [
   { len: 0.5, label: '½' },
@@ -79,8 +81,8 @@ export function SongSheet({
   const following = follow && auto && playing && !paused;
 
   // Latest beat and timeline for the scroll loop, without restarting it every frame.
-  const live = useRef({ beat: 0, timeline: player?.timeline, lineMap });
-  live.current = { beat: player?.beat ?? 0, timeline: player?.timeline, lineMap };
+  const live = useRef({ beat: 0, timeline: player?.timeline, lineMap, bpm: 100 });
+  live.current = { beat: player?.beat ?? 0, timeline: player?.timeline, lineMap, bpm: (player?.timeline.tempo ?? 100) * (player?.tempoScale ?? 1) };
 
   // Text row -> beat where that line starts playing.
   const rowBeats = useMemo(() => {
@@ -146,8 +148,10 @@ export function SongSheet({
       const el = i === undefined ? null : rowRefs.current[i];
       return el ? el.getBoundingClientRect().top + window.scrollY : null;
     };
-    const tick = () => {
-      const { beat, timeline, lineMap: map } = live.current;
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const { beat, timeline, lineMap: map, bpm } = live.current;
       const tl = timeline?.lines ?? [];
       const k = tl.findIndex((l) => beat >= l.beat && beat < l.beat + l.dur);
       if (k >= 0) {
@@ -160,11 +164,21 @@ export function SongSheet({
           const point = there !== null && there > here ? here + (there - here) * f : here;
           const target = Math.max(0, point - window.innerHeight * ANCHOR);
           const gap = target - window.scrollY;
-          if (Math.abs(gap) > 0.5) window.scrollTo(0, window.scrollY + gap * (Math.abs(gap) > window.innerHeight ? 0.25 : 0.08));
+          // Never a jump. The page moves at the pace the music moves down the sheet at the
+          // current tempo: up to twice that pace while it is behind (so it closes the gap at
+          // the song's own pace), and at that pace when it has to come back up.
+          // Only a seek far across the song may go quicker, and still smoothly.
+          const dist = Math.abs(gap);
+          const secs = (l.dur * 60) / Math.max(1, bpm);
+          const pace = Math.max(MIN_PACE, (there !== null && there > here ? there - here : 0) / Math.max(secs, 1e-6)); // px per second
+          const limit = dist > window.innerHeight * 2 ? dist / 3 : gap > 0 ? pace * 2 : pace;
+          const speed = Math.min(dist * 2.5, limit);
+          if (dist > 0.5) window.scrollTo(0, window.scrollY + Math.sign(gap) * Math.min(dist, speed * dt));
         }
       }
       raf = requestAnimationFrame(tick);
     };
+    let last = performance.now();
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [following]);
@@ -192,10 +206,6 @@ export function SongSheet({
         const row = Number(target.closest<HTMLElement>('[data-row]')?.dataset.row ?? NaN);
         const beat = Number.isNaN(row) ? undefined : beatForRow(row);
         if (player && beat !== undefined) {
-          const started = player.timeline.lines.find((l) => l.beat === beat);
-          const el = rowRefs.current[(started && lineMap[started.section]?.[started.line]?.[0]) ?? row];
-          // Jump straight there: the clicked line goes to the middle of the screen, then the page follows the music.
-          if (el && follow && auto) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - window.innerHeight * ANCHOR));
           if (playing) player.seek(beat);
           else player.play(beat);
           setPaused(false);

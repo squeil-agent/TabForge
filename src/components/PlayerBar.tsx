@@ -1,4 +1,5 @@
-import { Drum, Gauge, Guitar, Mic2, Pause, Play, Repeat, Square, Timer, Waves } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Drum, Gauge, Guitar, Mic2, Pause, Play, Repeat, Square, Timer, Waves } from 'lucide-react';
 import { PATTERNS } from '@shared/music/patterns.ts';
 import type { PlayerView } from '../hooks/usePlayer.ts';
 import { GUITAR_SOUNDS, setGuitarSound, useSoundPrefs, type GuitarSound } from '../lib/soundPrefs.ts';
@@ -8,6 +9,22 @@ import { cx, IconButton } from './ui.tsx';
 export interface PatternControl {
   value: string;
   onChange: (id: string) => void;
+}
+
+const MINI_KEY = 'tabforge.playbar';
+function readMini(): boolean {
+  try {
+    return localStorage.getItem(MINI_KEY) === 'mini';
+  } catch {
+    return false;
+  }
+}
+function writeMini(on: boolean) {
+  try {
+    localStorage.setItem(MINI_KEY, on ? 'mini' : 'full');
+  } catch {
+    /* private mode: the choice lasts for this page only */
+  }
 }
 
 export function PlayerBar({ player, compact, pattern }: { player: PlayerView; compact?: boolean; pattern?: PatternControl }) {
@@ -20,23 +37,31 @@ export function PlayerBar({ player, compact, pattern }: { player: PlayerView; co
   const pct = Math.min(100, Math.max(0, (beat / total) * 100));
   const tempo = Math.round(timeline.tempo * player.tempoScale);
   const hasMelody = timeline.notes.length > 0;
+  const [mini, setMini] = useState(readMini);
+  const toggleMini = () => {
+    writeMini(!mini);
+    setMini(!mini);
+  };
 
   return (
-    <div className="no-print rounded-2xl border border-slate-800 bg-slate-900/80 p-3 shadow-xl shadow-black/20 backdrop-blur">
+    <div className={cx('no-print rounded-2xl border border-slate-800 bg-slate-900/80 shadow-xl shadow-black/20 backdrop-blur', mini ? 'px-2 py-1' : 'p-3')}>
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={player.toggle}
           aria-label={playing ? 'Pause' : 'Play'}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/30 hover:bg-emerald-400"
+          className={cx(
+            'flex shrink-0 items-center justify-center rounded-full bg-emerald-500 text-slate-950 hover:bg-emerald-400',
+            mini ? 'h-7 w-7' : 'h-11 w-11 shadow-lg shadow-emerald-500/30',
+          )}
         >
-          {playing ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
+          {playing ? <Pause className={mini ? 'h-3.5 w-3.5' : 'h-5 w-5'} /> : <Play className={cx('ml-0.5', mini ? 'h-3.5 w-3.5' : 'h-5 w-5')} />}
         </button>
-        <IconButton label="Stop" onClick={player.stop}><Square className="h-4 w-4" /></IconButton>
+        {!mini && <IconButton label="Stop" onClick={player.stop}><Square className="h-4 w-4" /></IconButton>}
         <span className="w-10 text-right font-mono text-xs tabular-nums text-slate-400">{formatClock(Math.max(0, beat), timeline.tempo * player.tempoScale)}</span>
         {/* Seek bar with section markers */}
         <div
-          className="relative h-8 flex-1 cursor-pointer"
+          className={cx('relative flex-1 cursor-pointer', mini ? 'h-5' : 'h-8')}
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             player.seek(((e.clientX - rect.left) / rect.width) * total);
@@ -52,8 +77,11 @@ export function PlayerBar({ player, compact, pattern }: { player: PlayerView; co
           ))}
         </div>
         <span className="w-10 font-mono text-xs tabular-nums text-slate-500">{formatClock(total, timeline.tempo * player.tempoScale)}</span>
+        <IconButton label={mini ? 'Show the full play bar' : 'Minimize the play bar'} onClick={toggleMini}>
+          {mini ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+        </IconButton>
       </div>
-      {!compact && (
+      {!compact && !mini && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-800 pt-2 text-xs text-slate-400">
           <div className="flex items-center gap-1">
             <IconButton label={player.muted.guitar ? 'Unmute guitar' : 'Mute guitar'} active={!player.muted.guitar} onClick={() => player.toggleTrack('guitar')}><Guitar className="h-4 w-4" /></IconButton>
