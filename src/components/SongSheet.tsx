@@ -23,7 +23,7 @@ function writeAuto(on: boolean) {
 }
 
 /** Where the playing line sits on screen while auto-scrolling (fraction of the window height). */
-const ANCHOR = 0.4;
+const ANCHOR = 0.5;
 
 const LENGTHS: { len: number; label: string }[] = [
   { len: 0.5, label: '½' },
@@ -51,8 +51,22 @@ export function SongSheet({
 }) {
   const lines = useMemo(() => content.split('\n'), [content]);
   const lineMap = useMemo(() => parseTabWithMap(content).lineMap, [content]);
-  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [picked, setPicked] = useState<{ line: number; hit: number } | null>(null);
+  // Rows grouped for layout: a chord line takes the lyric rows right under it, so its
+  // diagrams can sit beside the pair. Every other row stands alone.
+  const blocks = useMemo(() => {
+    const out: { rows: number[]; chords: string[] }[] = [];
+    const chordsOf = (row: number) => (isSectionHeader(lines[row]) ? [] : chordTokens(lines[row]).map((t) => t.text));
+    for (let i = 0; i < lines.length; i++) {
+      const chords = [...new Set(chordsOf(i))];
+      const rows = [i];
+      if (chords.length) {
+        while (i + 1 < lines.length && lines[i + 1].trim() && !isSectionHeader(lines[i + 1]) && !chordsOf(i + 1).length) rows.push(++i);
+      }
+      out.push({ rows, chords });
+    }
+    return out;
+  }, [lines]);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);  const [picked, setPicked] = useState<{ line: number; hit: number } | null>(null);
   // Chord under the mouse, with where to draw its diagram (viewport coordinates).
   const [hover, setHover] = useState<{ chord: string; x: number; top: number; bottom: number; editable: boolean } | null>(null);
   const [auto, setAuto] = useState(readAuto);
@@ -178,6 +192,10 @@ export function SongSheet({
         const row = Number(target.closest<HTMLElement>('[data-row]')?.dataset.row ?? NaN);
         const beat = Number.isNaN(row) ? undefined : beatForRow(row);
         if (player && beat !== undefined) {
+          const started = player.timeline.lines.find((l) => l.beat === beat);
+          const el = rowRefs.current[(started && lineMap[started.section]?.[started.line]?.[0]) ?? row];
+          // Jump straight there: the clicked line goes to the middle of the screen, then the page follows the music.
+          if (el && follow && auto) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - window.innerHeight * ANCHOR));
           if (playing) player.seek(beat);
           else player.play(beat);
           setPaused(false);
@@ -242,7 +260,9 @@ export function SongSheet({
           {hover.editable && <div className="mt-1 text-center text-[10px] text-slate-500">Click to set its length</div>}
         </div>
       )}
-      {lines.map((line, i) => {
+      {blocks.map((block) => {
+        const renderRow = (i: number) => {
+        const line = lines[i];
         const header = isSectionHeader(line);
         const toks = header ? [] : chordTokens(line);
         const active = activeLines.has(i);
@@ -329,6 +349,20 @@ export function SongSheet({
             )}
           >
             {body}
+          </div>
+        );
+        };
+        if (!block.chords.length) return renderRow(block.rows[0]);
+        // A chord line and its lyrics, with that line's shapes level with it on the right.
+        const sounding = block.rows[0] === chordLineIdx && cur ? chordTokens(lines[block.rows[0]])[cur.hit]?.text : undefined;
+        return (
+          <div key={`b${block.rows[0]}`} className="flex items-center gap-4 py-1.5">
+            <div className="shrink-0 grow">{block.rows.map(renderRow)}</div>
+            <div className="no-print hidden w-60 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal font-sans md:flex">
+              {block.chords.map((c) => (
+                <ChordDiagram key={c} chord={c} horizontal active={c === sounding} />
+              ))}
+            </div>
           </div>
         );
       })}

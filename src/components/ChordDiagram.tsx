@@ -9,10 +9,16 @@ const SIZES = {
   md: { w: 90, h: 120, r: 5 },
   lg: { w: 120, h: 160, r: 6 },
 } as const;
+/** Grid used when the diagram lies on its side next to a line of the sheet. */
+const SIDE = { w: 72, h: 100, r: 4.5 };
 
 export function ChordDiagram({
-  chord, size = 'md', onPlay, active, showPositions = true, allowVoicings = false,
-}: { chord: string; size?: keyof typeof SIZES; onPlay?: (chord: string) => void; active?: boolean; showPositions?: boolean; allowVoicings?: boolean }) {
+  chord, size = 'md', onPlay, active, showPositions = true, allowVoicings = false, horizontal = false,
+}: {
+  chord: string; size?: keyof typeof SIZES; onPlay?: (chord: string) => void; active?: boolean; showPositions?: boolean; allowVoicings?: boolean;
+  /** Lay the neck on its side: nut at the left, low string at the bottom, name written up the left edge. */
+  horizontal?: boolean;
+}) {
   useSoundPrefs(); // re-render when the chosen voicing changes
   const shapes = getChordShapes(chord);
   const vi = Math.min(voicingIndex(chord), Math.max(0, shapes.length - 1));
@@ -22,7 +28,18 @@ export function ChordDiagram({
     setVoicing(chord, next);
     onPlay?.(chord);
   };
-  const { w, h, r } = SIZES[size];
+  const { w, h, r } = horizontal ? SIDE : SIZES[size];
+  const sideLabel = (
+    <div className={cx('rotate-180 whitespace-nowrap text-xs font-semibold [writing-mode:vertical-rl]', active ? 'text-emerald-300' : 'text-white')}>{chord}</div>
+  );
+  if (horizontal && !shape) {
+    return (
+      <div className="flex items-center gap-1" title="No diagram for this chord">
+        {sideLabel}
+        <div style={{ width: h * 0.7, height: w }} className="flex items-center justify-center rounded-lg border border-dashed border-slate-700 text-[10px] text-slate-500">no shape</div>
+      </div>
+    );
+  }
   const label = (
     <div className={cx('text-center font-semibold', size === 'sm' ? 'text-xs' : 'text-sm', active ? 'text-emerald-300' : 'text-white')}>{chord}</div>
   );
@@ -45,11 +62,16 @@ export function ChordDiagram({
   const fontSmall = Math.max(7, r * 1.6);
   const difficulty = shapeDifficulty(shape);
 
+  // On its side the whole grid is turned a quarter turn; text is turned back so it stays readable.
+  const upright = (x: number, y: number) => (horizontal ? `rotate(90 ${x} ${y})` : undefined);
   const body = (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${chord} chord diagram`}>
+    <svg width={horizontal ? h : w} height={horizontal ? w : h} viewBox={horizontal ? `0 0 ${h} ${w}` : `0 0 ${w} ${h}`} role="img" aria-label={`${chord} chord diagram`}>
+      <g transform={horizontal ? `translate(0 ${w}) rotate(-90)` : undefined}>
       {/* nut or base fret label */}
       {shape.baseFret === 1 ? (
         <rect x={sx(0) - 1} y={top - 3} width={gridW + 2} height={3.5} rx={1} className="fill-slate-200" />
+      ) : horizontal ? (
+        <text x={padX - 7} y={fy(1) + fontSmall / 3} textAnchor="middle" fontSize={fontSmall} transform={upright(padX - 7, fy(1))} className="fill-slate-400">{shape.baseFret}fr</text>
       ) : (
         <text x={padX - 4} y={fy(1) + fontSmall / 3} textAnchor="end" fontSize={fontSmall} className="fill-slate-400">{shape.baseFret}fr</text>
       )}
@@ -62,7 +84,7 @@ export function ChordDiagram({
       {/* open / muted markers */}
       {shape.frets.map((f, s) =>
         f === null ? (
-          <text key={`m${s}`} x={sx(s)} y={top - 6} textAnchor="middle" fontSize={fontSmall + 1} className="fill-slate-500">×</text>
+          <text key={`m${s}`} x={sx(s)} y={top - 6} textAnchor="middle" fontSize={fontSmall + 1} transform={upright(sx(s), top - 6 - fontSmall / 3)} className="fill-slate-500">×</text>
         ) : f === 0 ? (
           <circle key={`o${s}`} cx={sx(s)} cy={top - 8} r={r * 0.7} className="fill-none stroke-slate-300" strokeWidth={1.2} />
         ) : null,
@@ -83,13 +105,23 @@ export function ChordDiagram({
           <g key={`d${s}`}>
             {!inBarre && <circle cx={sx(s)} cy={fy(rel)} r={r} className="fill-emerald-400" />}
             {shape.fingers[s] > 0 && size !== 'sm' && (!inBarre || s === shape.barres[0]?.fromString) && (
-              <text x={sx(s)} y={fy(rel) + r * 0.55} textAnchor="middle" fontSize={r * 1.5} fontWeight={700} className="fill-slate-950">{shape.fingers[s]}</text>
+              <text x={sx(s)} y={fy(rel) + r * 0.55} textAnchor="middle" fontSize={r * 1.5} fontWeight={700} transform={upright(sx(s), fy(rel))} className="fill-slate-950">{shape.fingers[s]}</text>
             )}
           </g>
         );
       })}
+      </g>
     </svg>
   );
+
+  if (horizontal) {
+    return (
+      <div className={cx('flex items-center gap-1 rounded-lg p-0.5 transition-colors', active && 'bg-emerald-500/10 ring-1 ring-emerald-500/40')}>
+        {sideLabel}
+        {body}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center gap-1">
